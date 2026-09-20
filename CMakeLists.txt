@@ -14,6 +14,11 @@ file(GLOB ALL_SOURCE
 
 add_executable(NeuralNetwork ${ALL_SOURCE})
 
+# force static libraries
+if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_link_options(NeuralNetwork PRIVATE "-static-libgcc" "-static-libstdc++" "-static")
+endif()
+
 configure_file(
 	${CMAKE_SOURCE_DIR}/NetworkConfig.h.in
 	${CMAKE_SOURCE_DIR}/NetworkConfig.h)

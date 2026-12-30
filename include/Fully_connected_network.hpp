@@ -17,6 +17,7 @@ class Fully_connected_network
 private:
 
 	bool Diag;														// Diagnostic mode
+	int* Fprec;									// Floating_point_precision
 	int* Number_of_epochs;											// user specifed
 	int* Number_of_input;											// defined in txt. file header
 	int* Number_of_output;											// defined in txt. file header
@@ -25,33 +26,36 @@ private:
 	int* Validation;
 	int* Optimizer_function;
 	int* Data_normalizer;
+	int* Seed;
 	float* Beta;
 	float* Learning_rate_factor;
 
 	std::string* Open_filename;
     std::string* Output_filename_path;
-	std::vector <int> Number_of_neurons_in_hidden_layers;
-	std::vector <int> Activation_functions;
+	std::vector<int> Number_of_neurons_in_hidden_layers;
+	std::vector<int>& Number_of_neurons_in_hidden_layers_ref = Number_of_neurons_in_hidden_layers;
+	std::vector<int> Activation_functions;
 	std::vector<std::vector<float>> Vector_of_data;
+	std::vector<std::vector<float>>& Vector_of_data_ref = Vector_of_data;
 	std::vector<float> Range_of_pseudo_numbers_values;
-	std::vector<float> MAPE_value_training;
-	std::vector<float> MAPE_value_validation;
+	std::vector<float>& Range_of_pseudo_numbers_values_ref = Range_of_pseudo_numbers_values;
+	std::vector<double> MAPE_value_training;
+	std::vector<double> MSE_value_training;
+	std::vector<double> MAPE_value_validation;
+	std::vector<double> MSE_value_validation;
+	std::vector<double>& MAPE_value_training_ref = MAPE_value_training;
+	std::vector<double>& MSE_value_training_ref = MSE_value_training;
+	std::vector<double>& MAPE_value_validation_ref = MAPE_value_validation;
+	std::vector<double>& MSE_value_validation_ref = MSE_value_validation;
 
 	std::vector<float> Max_training_value_vector;
 	std::vector<float> Min_training_value_vector;
 	std::vector<float> Max_validation_value_vector;
 	std::vector<float> Min_validation_value_vector;
-
 	std::vector<float>& Max_training_value_vector_ref = Max_training_value_vector;
 	std::vector<float>& Min_training_value_vector_ref = Min_training_value_vector;
 	std::vector<float>& Max_validation_value_vector_ref = Max_validation_value_vector;
 	std::vector<float>& Min_validation_value_vector_ref = Min_validation_value_vector;
-
-	std::vector <int>& Number_of_neurons_in_hidden_layers_ref = Number_of_neurons_in_hidden_layers;
-	std::vector<std::vector<float>>& Vector_of_data_ref = Vector_of_data;
-	std::vector<float>& Range_of_pseudo_numbers_values_ref = Range_of_pseudo_numbers_values;
-	std::vector<float>& MAPE_value_training_ref = MAPE_value_training;
-	std::vector<float>& MAPE_value_validation_ref = MAPE_value_validation;
 
 	// TRAINING
 
@@ -72,17 +76,17 @@ private:
 	// VALIDATION
 
 	std::vector<std::vector<float>> Vector_of_data_validation;
-	std::vector<std::vector<float>> Vector_of_neuron_values_validation;
-	std::vector<std::vector<float>> Vector_of_weights_validation;
-	std::vector<std::vector<float>> Vector_of_bias_validation;
+	//std::vector<std::vector<float>> Vector_of_neuron_values_validation;
+	//std::vector<std::vector<float>> Vector_of_weights_validation;
+	//std::vector<std::vector<float>> Vector_of_bias_validation;
 	std::vector<std::vector<float>> Vector_of_error_values_validation;
 
 	// VALIDATION (REFERENCE)
 
 	std::vector<std::vector<float>>& Vector_of_data_validation_ref = Vector_of_data_validation;
-	std::vector<std::vector<float>>& Vector_of_neuron_values_validation_ref = Vector_of_neuron_values_validation;
-	std::vector<std::vector<float>>& Vector_of_weights_validation_ref = Vector_of_weights_validation;
-	std::vector<std::vector<float>>& Vector_of_bias_validation_ref = Vector_of_bias_validation;
+	//std::vector<std::vector<float>>& Vector_of_neuron_values_validation_ref = Vector_of_neuron_values_validation;
+	//std::vector<std::vector<float>>& Vector_of_weights_validation_ref = Vector_of_weights_validation;
+	//std::vector<std::vector<float>>& Vector_of_bias_validation_ref = Vector_of_bias_validation;
 	std::vector<std::vector<float>>& Vector_of_error_values_validation_ref = Vector_of_error_values_validation;
 
 public:
@@ -185,22 +189,22 @@ public:
 		std::vector<std::vector<float>>& Vector_of_neuron_values,
 		std::vector<std::vector<float>>& Vector_of_weights,
 		std::vector<std::vector<float>>& Vector_of_bias,
-		int it_data
+		std::vector<std::vector<float>>& Vector_of_error_values,
+		std::vector<float>& Max_value_vector,
+		std::vector<float>& Min_value_vector,
+		std::vector<double>& MAPE_value,
+		std::vector<double>& MSE_value,
+		int it_data,
+		int epoch
 	);
 
 	// backpropagation
 	void Backpropagation_the_network_MLP
 	(
-		std::vector<std::vector<float>>& Vector_of_data,
 		std::vector<std::vector<float>>& Vector_of_neuron_values,
 		std::vector<std::vector<float>>& Vector_of_weights,
 		std::vector<std::vector<float>>& Vector_of_bias,
-		std::vector<std::vector<float>>& Vector_of_error_values,
-		std::vector<float>& Max_value_vector,
-		std::vector<float>& Min_value_vector,
-		std::vector<float>& MAPE_value,
-		int it_data,
-		int epoch
+		std::vector<std::vector<float>>& Vector_of_error_values
 	);
 
 	// linear activation funcion

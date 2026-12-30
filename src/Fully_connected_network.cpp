@@ -6,25 +6,29 @@ Fully_connected_network::Fully_connected_network
 )
 {
 	Diag = bool{ false };
-	Number_of_epochs = new int{ 1 };
+	Fprec = new int {5};
+	Number_of_epochs = new int{ 50000 };
 	Number_of_input = new int{ 0 };
 	Number_of_output = new int{ 0 };
 	Number_of_hidden_layers = new int{ 0 };
 	Train = new int{ 50 };
 	Validation = new int{ 50 };
 	Optimizer_function = new int{ 0 };	// 0 - GD, 1 - ADAM
-	Data_normalizer = new int { 0 };	// 0 - Unipolar, 1 - Bipolar
+	Data_normalizer = new int { 1 };	// 0 - Unipolar, 1 - Bipolar
+	Seed = new int { 15 };
 	Beta = new float{ 1.0f };
-	Learning_rate_factor = new float { 0.000001f };
+	Learning_rate_factor = new float { 0.0001f };
 
     Open_filename = new std::string{ "" };
     Output_filename_path = new std::string{ "" };
-	Number_of_neurons_in_hidden_layers = std::vector<int>{ 2, 1 };
-	Activation_functions = std::vector<int>{ 1, 1, 0 }; // 0 - linear, 1 - unipolar sigmoidal, 2 - bipolar sigmoidal
+	Number_of_neurons_in_hidden_layers = std::vector<int>{ 5 };
+	Activation_functions = std::vector<int>{ 2, 0 }; // 0 - linear, 1 - unipolar sigmoidal, 2 - bipolar sigmoidal
 	Vector_of_data = std::vector<std::vector<float>>(0);
 	Range_of_pseudo_numbers_values = std::vector<float>{ -0.5, 0.5 };
-	MAPE_value_training = std::vector<float>(*Number_of_epochs);
-	MAPE_value_validation = std::vector<float>(*Number_of_epochs);
+	MAPE_value_training = std::vector<double>(*Number_of_epochs);
+	MSE_value_training = std::vector<double>(*Number_of_epochs);
+	MAPE_value_validation = std::vector<double>(*Number_of_epochs);
+	MSE_value_validation = std::vector<double>(*Number_of_epochs);
 
 	Fully_connected_network::Max_training_value_vector = std::vector<float>(*Number_of_input + *Number_of_output);
 	Fully_connected_network::Min_training_value_vector = std::vector<float>(*Number_of_input + *Number_of_output);
@@ -42,6 +46,7 @@ Fully_connected_network::Fully_connected_network
 	// VALIDATION
 
 	Fully_connected_network::Vector_of_data_validation = std::vector<std::vector<float>>(0);
+	Fully_connected_network::Vector_of_error_values_validation = std::vector<std::vector<float>>(0);
 }
 
 template<class start, class stop, class name, class unit>
@@ -180,7 +185,7 @@ void Fully_connected_network::Read_data_MLP
 			Vector_of_data_ref[i].shrink_to_fit();
 		}
 
-		std::cout << std::setprecision(10);
+		std::cout << std::setprecision(*Fprec);
 
 		// initialization of variable
 		*Number_of_hidden_layers = Number_of_neurons_in_hidden_layers_ref.capacity();
@@ -282,6 +287,13 @@ void Fully_connected_network::Divide_data_to_training_and_validation
 		}
 
 		Vector_of_data_validation_ref.shrink_to_fit();
+
+		// create vector of error values validation
+		Vector_of_error_values_validation.shrink_to_fit();
+		for (int i = 0; i < Vector_of_error_values_validation.capacity(); i++)
+		{
+			Vector_of_error_values_validation[i].shrink_to_fit();
+		}
 	}
 	else
 	{
@@ -342,6 +354,12 @@ void Fully_connected_network::Min_max_bipolar_scaling
 	//#TIME#
 	auto Start = std::chrono::high_resolution_clock::now();
 	//#TIME#
+
+	for (int i = 0; i < (*Number_of_input + *Number_of_output); i++)
+	{
+		Min_data_value_vector.push_back(0);
+		Max_data_value_vector.push_back(0);
+	}
 
 	for (int i = 0; i < (*Number_of_input + *Number_of_output); i++)
 	{
@@ -409,12 +427,11 @@ void Fully_connected_network::Create_vector_of_neurons_values_bias_and_errors
 		Vector_of_neuron_values[i].shrink_to_fit();
 	}
     
-    	Vector_of_error_values.shrink_to_fit();
-    	for (int i = 0; i < Vector_of_error_values.capacity(); i++)
+    Vector_of_error_values.shrink_to_fit();
+    for (int i = 0; i < Vector_of_error_values.capacity(); i++)
 	{
 		Vector_of_error_values[i].shrink_to_fit();
 	}
-    
     
 	Vector_of_bias.shrink_to_fit();
 	for (int i = 0; i < Vector_of_bias.capacity(); i++)
@@ -495,7 +512,7 @@ void Fully_connected_network::Pseudo_random_numbers
 
 	//std::random_device rd;  // Will be used to obtain a seed for the random number engine
 	//std::mt19937 gen(rd()); // Standard mersenne_twister_engine seeded with rd()
-	std::mt19937 gen(12345); // Standard mersenne_twister_engine seeded with rd()
+	std::mt19937 gen(*Seed); // Standard mersenne_twister_engine seeded with rd()
 	std::uniform_real_distribution<> dis(Range_of_pseudo_numbers_values_ref[0],
 		Range_of_pseudo_numbers_values_ref[1]);
 
@@ -525,7 +542,7 @@ void Fully_connected_network::Calculating_the_network_MLP
 
 	Startup_check_function();
     	Read_data_MLP(Open_filename);
-    	//Swap_data();
+    	Swap_data();
 
 	if(*Validation != 0)
 	{
@@ -536,7 +553,7 @@ void Fully_connected_network::Calculating_the_network_MLP
 		Vector_of_data_training_ref = Vector_of_data_ref;
 	}
     
-	switch(*Optimizer_function)
+	switch(*Data_normalizer)
 	{
 		case(0):
 
@@ -610,26 +627,35 @@ void Fully_connected_network::Calculating_the_network_MLP
 	
 	for (int epoch = 0; epoch < *Number_of_epochs; epoch++)
 	{
-		std::cout << ">> Calculating of the [" << epoch + 1 << "] epoch >";
+		std::cout << ">> Calculating of the [" << epoch << "] epoch >";
 
-		std::cout << "> Training data MAPE >"; 
+		std::cout << "> Training MAPE >"; 
 
 		for (int it_data = 0; it_data < Vector_of_data_training_ref[0].capacity(); it_data++)
 		{
-			// forward propagation
+			if(*Validation != 0)
+			{
+				// forward propagation (validation)
+			
+				Forward_propagation_the_network_MLP
+				(
+					Vector_of_data_validation_ref,
+					Vector_of_neuron_values_training_ref,
+					Vector_of_weights_training_ref,
+					Vector_of_bias_training_ref,
+					Vector_of_error_values_training_ref,
+					Max_validation_value_vector,
+					Min_validation_value_vector,
+					MAPE_value_validation_ref,
+					MSE_value_validation_ref,
+					it_data,
+					epoch
+				);
+			}
 
+			// forward propagation (traning)
+			
 			Forward_propagation_the_network_MLP
-			(
-				Vector_of_data_training_ref,
-				Vector_of_neuron_values_training_ref,
-				Vector_of_weights_training_ref,
-				Vector_of_bias_training_ref,
-				it_data
-			);
-
-			// back propagation 
-
-			Backpropagation_the_network_MLP
 			(
 				Vector_of_data_training_ref,
 				Vector_of_neuron_values_training_ref,
@@ -639,31 +665,103 @@ void Fully_connected_network::Calculating_the_network_MLP
 				Max_training_value_vector,
 				Min_training_value_vector,
 				MAPE_value_training_ref,
+				MSE_value_training_ref,
 				it_data,
 				epoch
 			);
+
+			// back propagation 
+
+			Backpropagation_the_network_MLP
+			(
+				Vector_of_neuron_values_training_ref,
+				Vector_of_weights_training_ref,
+				Vector_of_bias_training_ref,
+				Vector_of_error_values_training
+			);
 		}
 
-		MAPE_value_training_ref[epoch]= ((1.0f / Vector_of_data_training_ref[0].capacity()) *
-			MAPE_value_training_ref[epoch]);
+		//std::cout << "MAPE_value_training_ref[" << epoch << "]: " << MAPE_value_training_ref[epoch] << std::endl;
 
-		std::cout << "> " << std::fixed << std::setprecision(5) << MAPE_value_training_ref[epoch];
+		MAPE_value_training_ref[epoch] = ((1.0f / Vector_of_data_training_ref[0].capacity()) *
+			(MAPE_value_training_ref[epoch] * 100.0f));
+		
+		MSE_value_training_ref[epoch] = (1.0f / Vector_of_data_training_ref[0].capacity()) *
+			MSE_value_training_ref[epoch];
+
+		std::cout << "> " << std::fixed << std::setprecision(*Fprec) << 
+		MAPE_value_training_ref[epoch];
 
 		if (epoch > 0)
 		{
-			std::cout << " ( " <<  std::fixed << std::showpos << std::setprecision(5) <<
-			MAPE_value_training_ref[epoch] - MAPE_value_training_ref[epoch - 1] << " )" <<
+			std::cout << " % ( " <<  std::fixed << std::showpos << 
+			std::setprecision(*Fprec) << 
+			MAPE_value_training_ref[epoch] - MAPE_value_training_ref[epoch - 1] << " % )" <<
+			std::noshowpos; 
+		}else{
+			std::cout << " % ";
+		}
+
+		std::cout << " Training MSE >> " << std::fixed << std::setprecision(*Fprec) << 
+		MSE_value_training_ref[epoch];
+
+		if (epoch > 0)
+		{
+			std::cout << " ( " <<  std::fixed << std::showpos << 
+			std::setprecision(*Fprec) <<
+			MSE_value_training_ref[epoch] - MSE_value_training_ref[epoch - 1] << " )" <<
 			std::noshowpos; 
 		}
-        
+
+		std::cout << std::endl;
+		std::cout << "\t" << "\t" << "\t" << "\t";
+
+		if(*Validation != 0)
+		{
+			std::cout << " >> Validation MAPE >"; 
+
+			MAPE_value_validation_ref[epoch]= ((1.0f / Vector_of_data_validation_ref[0].capacity()) *
+				(MAPE_value_validation_ref[epoch] * 100.0f));
+
+			MSE_value_validation_ref[epoch] = (1.0f / Vector_of_data_validation_ref[0].capacity()) *
+				MSE_value_validation_ref[epoch];
+
+			std::cout << "> " << std::fixed << std::setprecision(*Fprec) 
+			<< MAPE_value_validation_ref[epoch];
+
+			if (epoch > 0)
+			{
+				std::cout << " % ( " <<  std::fixed << std::showpos << 
+				std::setprecision(*Fprec) <<
+				MAPE_value_validation_ref[epoch] - MAPE_value_validation_ref[epoch - 1] << " % )" <<
+				std::noshowpos; 
+			}
+
+			std::cout << " Validation MSE >> " << std::fixed << std::setprecision(*Fprec) << MSE_value_validation_ref[epoch];
+
+			if (epoch > 0)
+			{
+				std::cout << " ( " <<  std::fixed << std::showpos << std::setprecision(*Fprec) <<
+				MSE_value_validation_ref[epoch] - MSE_value_validation_ref[epoch - 1] << " )" <<
+				std::noshowpos; 
+			}
+		}
+		
 		std::cout << std::endl;
 	}
 
 	std::cout << std::endl;
 
 	std::cout << "MAPE_training(" << *Number_of_epochs << "): " << MAPE_value_training_ref[*Number_of_epochs - 1] << std::endl;
+	std::cout << "MSE_training(" << *Number_of_epochs << "): " << MSE_value_training_ref[*Number_of_epochs - 1] << std::endl;
 
-	std::cout << std::setprecision(10) << "Learning rate: " << *Learning_rate_factor << std::endl;
+	if(*Validation != 0)
+	{
+		std::cout << "MAPE_validation(" << *Number_of_epochs << "): " << MAPE_value_validation_ref[*Number_of_epochs - 1] << std::endl;
+		std::cout << "MSE_validation(" << *Number_of_epochs << "): " << MSE_value_validation_ref[*Number_of_epochs - 1] << std::endl;
+	}
+
+	std::cout << std::setprecision(*Fprec) << "Learning rate: " << *Learning_rate_factor << std::endl;
 
 	Write_data_MLP(Output_filename_path);
  
@@ -679,19 +777,48 @@ void Fully_connected_network::Forward_propagation_the_network_MLP
 	std::vector<std::vector<float>>& Vector_of_neuron_values,
 	std::vector<std::vector<float>>& Vector_of_weights,
 	std::vector<std::vector<float>>& Vector_of_bias,
-	int it_data
+	std::vector<std::vector<float>>& Vector_of_error_values,
+	std::vector<float>& Max_value_vector,
+	std::vector<float>& Min_value_vector,
+	std::vector<double>& MAPE_value,
+	std::vector<double>& MSE_value,
+	int it_data,
+	int epoch
 )
 {
-	//#TIME#
-	auto Start = std::chrono::high_resolution_clock::now();
-	//#TIME#
+	if(Diag)
+	{
+		std::cout << std::endl;
+		std::cout << " FORWARD PROPAGATION " << std::endl;
+	}
+
+	// reser neuron values
+
+	for (int i = 0; i < *Number_of_hidden_layers + 2; i++)
+	{
+		for (int j = 0; j < Vector_of_neuron_values[i].capacity(); j++)
+		{
+			Vector_of_neuron_values[i][j] = 0.0f;
+		}
+	}
 
 	// input layer
+
+	if(Diag)
+	{
+		std::cout << std::endl;
+		std::cout << "it_data: " << it_data << std::endl;
+	}
 
 	for (int i = 0; i < Vector_of_neuron_values[0].capacity(); i++)
 	{
 		Vector_of_neuron_values[0][i] =
 			Vector_of_data[i][it_data];
+		if(Diag)
+		{
+			std::cout << "Vector_of_neuron_values[" << 0 << "][" << i << "] = "; 
+			std::cout << Vector_of_neuron_values[0][i] << std::endl;
+		}
 	}
 
 	// hidden layers
@@ -703,36 +830,93 @@ void Fully_connected_network::Forward_propagation_the_network_MLP
 			for (int k = 0; k < Vector_of_neuron_values[i - 1].capacity(); k++)
 			{
 				Vector_of_neuron_values[i][j] +=
-					((Vector_of_neuron_values[i - 1][k] *
-						Vector_of_weights[i - 1][j + (k * Vector_of_neuron_values[i].capacity())]));
+					(Vector_of_neuron_values[i - 1][k] *
+						Vector_of_weights[i - 1][j + (k * Vector_of_neuron_values[i].capacity())]);
+				if(Diag)
+				{
+					std::cout << "Vector_of_neuron_values[" <<  i << "][" << j << "] += ";
+					std::cout << "(Vector_of_neuron_values[" << i - 1 << "][" << k << "] * ";
+					std::cout << "Vector_of_weights[" << i - 1 << "][" << 
+					j + (k * Vector_of_neuron_values[i].capacity()) << "])" << std::endl;
+					std::cout << Vector_of_neuron_values[i][j] << " += ( " <<
+					Vector_of_neuron_values[i - 1][k] << " * " <<
+					Vector_of_weights[i - 1][j + (k * Vector_of_neuron_values[i].capacity())] <<
+					" )" << std::endl;
+				}
 			}
 
 			switch (Activation_functions[i - 1])
             {
                 case(0):
                 
+				if(Diag)
+				{
+					std::cout << "Vector_of_neuron_values[" << i << "][" << j <<  "] + ";
+					std::cout << "Vector_of_bias[" << i-1 << "][" << j << "]" << std::endl; 
+					std::cout << Vector_of_neuron_values[i][j] << " + ";
+					std::cout << Vector_of_bias[i-1][j] << std::endl;
+				}
+
                 Vector_of_neuron_values[i][j] = Linear_activation_function
 				(
                 	Vector_of_neuron_values[i][j] +
                 	Vector_of_bias[i-1][j]
 				);
+
+				if(Diag)
+				{
+					std::cout << "Activation_functions[" << i - 1 << " ]" << std::endl;
+					std::cout << "Vector_of_neuron_values[" << i << "][" << j << "] = "; 
+					std::cout << Vector_of_neuron_values[i][j] << std::endl;
+				}
+
                 break;
                 case(1):
-                		
+                
+				if(Diag)
+				{
+					std::cout << "Vector_of_neuron_values[" << i << "][" << j <<  "] + ";
+					std::cout << "Vector_of_bias[" << i-1 << "][" << j << "]" << std::endl; 
+					std::cout << Vector_of_neuron_values[i][j] << " + ";
+					std::cout << Vector_of_bias[i-1][j] << std::endl;
+				}
+
                 Vector_of_neuron_values[i][j] = Unipolar_sigmoidal_function
 				(
                 	Vector_of_neuron_values[i][j] +
                 	Vector_of_bias[i-1][j]
 				);
+
+				if(Diag)
+				{
+					std::cout << "Activation_functions[" << i - 1 << "]" << std::endl;
+					std::cout << "Vector_of_neuron_values[" << i << "][" << j << "] = "; 
+					std::cout << Vector_of_neuron_values[i][j] << std::endl;
+				}
                 break;
                 
                 case(2):
-                		
+                
+				if(Diag)
+				{
+					std::cout << "Vector_of_neuron_values[" << i << "][" << j <<  "] + ";
+					std::cout << "Vector_of_bias[" << i-1 << "][" << j << "]" << std::endl; 
+					std::cout << Vector_of_neuron_values[i][j] << " + ";
+					std::cout << Vector_of_bias[i-1][j] << std::endl;
+				}
+
                 Vector_of_neuron_values[i][j] = Bipolar_sigmoidal_function
 				(
                 	Vector_of_neuron_values[i][j] +
                 	Vector_of_bias[i-1][j]
 				);
+
+				if(Diag)
+				{
+					std::cout << "Activation_functions[" << i - 1 << "]" << std::endl;
+					std::cout << "Vector_of_neuron_values[" << i << "][" << j << "] = "; 
+					std::cout << Vector_of_neuron_values[i][j] << std::endl;
+				}
                 break;
             }
 		}
@@ -745,56 +929,90 @@ void Fully_connected_network::Forward_propagation_the_network_MLP
 		{
 			Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] +=
 				((Vector_of_neuron_values[*Number_of_hidden_layers][o] * Vector_of_weights[*Number_of_hidden_layers][o]));
+			if(Diag)
+			{
+				std::cout << "Vector_of_neuron_values[" <<  1 + *Number_of_hidden_layers << 
+				"][" << n << "] += ";
+				std::cout << "(Vector_of_neuron_values[" << *Number_of_hidden_layers << 
+				"][" << o << "] * ";
+				std::cout << "Vector_of_weights[" << *Number_of_hidden_layers << 
+				"][" << o << "])" << std::endl;
+				std::cout << Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] << 
+				" += ( " << Vector_of_neuron_values[*Number_of_hidden_layers][o] << " * " <<
+				Vector_of_weights[*Number_of_hidden_layers][o] << " )" << std::endl;
+			}
 		}
 
 		switch (Activation_functions[*Number_of_hidden_layers])
         {
         	case(0):
-        
+
+				if(Diag)
+				{
+					std::cout << "Vector_of_neuron_values[" << 1 + *Number_of_hidden_layers << "][" << n <<  "] + ";
+					std::cout << "Vector_of_bias[" << *Number_of_hidden_layers << "][" << n << "]" << std::endl; 
+					std::cout << Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] << " + ";
+					std::cout << Vector_of_bias[*Number_of_hidden_layers][n] << std::endl;
+				}
+
         		Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] = Linear_activation_function(
         			Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] +
         			Vector_of_bias[*Number_of_hidden_layers][n]);
+
+				if(Diag)
+				{
+					std::cout << "Activation_functions[" << *Number_of_hidden_layers << "]" << std::endl;
+					std::cout << "Vector_of_neuron_values[" << 1 + *Number_of_hidden_layers << "][" << n << "] = "; 
+					std::cout << Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] << std::endl;
+				}
         	break;
         
         	case(1):
         
+				if(Diag)
+				{
+					std::cout << "Vector_of_neuron_values[" << 1 + *Number_of_hidden_layers << "][" << n <<  "] + ";
+					std::cout << "Vector_of_bias[" << *Number_of_hidden_layers << "][" << n << "]" << std::endl; 
+					std::cout << Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] << " + ";
+					std::cout << Vector_of_bias[*Number_of_hidden_layers][n] << std::endl;
+				}
+
         		Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] = Unipolar_sigmoidal_function(
         			Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] +
         			Vector_of_bias[*Number_of_hidden_layers][n]);
+				
+				if(Diag)
+				{
+					std::cout << "Activation_functions[" << *Number_of_hidden_layers << "]" << std::endl;
+					std::cout << "Vector_of_neuron_values[" << 1 + *Number_of_hidden_layers << "][" << n << "] = "; 
+					std::cout << Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] << std::endl;
+				}
         	break;
         	case(2):
-        
+				
+				if(Diag)
+				{
+					std::cout << "Vector_of_neuron_values[" << 1 + *Number_of_hidden_layers << "][" << n <<  "] + ";
+					std::cout << "Vector_of_bias[" << *Number_of_hidden_layers << "][" << n << "]" << std::endl; 
+					std::cout << Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] << " + ";
+					std::cout << Vector_of_bias[*Number_of_hidden_layers][n] << std::endl;
+				}
+
         		Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] = Bipolar_sigmoidal_function(
         			Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] +
         			Vector_of_bias[*Number_of_hidden_layers][n]);
+				
+				if(Diag)
+				{
+					std::cout << "Activation_functions[" << *Number_of_hidden_layers << "]" << std::endl;
+					std::cout << "Vector_of_neuron_values[" << 1 + *Number_of_hidden_layers << "][" << n << "] = "; 
+					std::cout << Vector_of_neuron_values[1 + *Number_of_hidden_layers][n] << std::endl;
+				}
         	break;
         }
 	}
-	
-	//#TIME#
-	auto Stop = std::chrono::high_resolution_clock::now();
-	Display_results_counting_time(Start, Stop, "Forward_propagation_the_network_MLP", 2);
-	//#TIME#
-}
 
-void Fully_connected_network::Backpropagation_the_network_MLP
-(
-	std::vector<std::vector<float>>& Vector_of_data,
-	std::vector<std::vector<float>>& Vector_of_neuron_values,
-	std::vector<std::vector<float>>& Vector_of_weights,
-	std::vector<std::vector<float>>& Vector_of_bias,
-	std::vector<std::vector<float>>& Vector_of_error_values,
-	std::vector<float>& Max_value_vector,
-	std::vector<float>& Min_value_vector,
-	std::vector<float>& MAPE_value,
-	int it_data,
-	int epoch
-)
-{
-	//#TIME#
-	auto Start = std::chrono::high_resolution_clock::now();
-	//#TIME#
-
+	// error counting
 	// reset error values
 	for (int i = 0; i < Vector_of_error_values.capacity(); i++)
 	{
@@ -804,8 +1022,6 @@ void Fully_connected_network::Backpropagation_the_network_MLP
 		}
 	}
 
-	// error counting
-
 	// output layer
 
 	for (int i = static_cast<int>(Vector_of_weights.capacity() - 1);
@@ -813,10 +1029,24 @@ void Fully_connected_network::Backpropagation_the_network_MLP
 	{
 		for (int j = *Number_of_output; j > 0; j--)
 		{
+			/*
+			Vector_of_error_values[*Number_of_hidden_layers][*Number_of_output - j] =
+				Vector_of_neuron_values[1 + *Number_of_hidden_layers][*Number_of_output - j] -
+				Vector_of_data[Vector_of_data.capacity() - j][it_data];
+			*/
+			
 			Vector_of_error_values[*Number_of_hidden_layers][*Number_of_output - j] =
 				Vector_of_data[Vector_of_data.capacity() - j][it_data] -
 				Vector_of_neuron_values[1 + *Number_of_hidden_layers][*Number_of_output - j];
-	        
+			
+			if(Diag)
+			{
+				std::cout << "Vector_of_error_values[" << *Number_of_hidden_layers << "][" << *Number_of_output - j << "] = "; 
+				std::cout << Vector_of_error_values[*Number_of_hidden_layers][*Number_of_output - j] << " = ";
+				std::cout << Vector_of_data[Vector_of_data.capacity() - j][it_data] << " - ";
+				std::cout << Vector_of_neuron_values[1 + *Number_of_hidden_layers][*Number_of_output - j] << std::endl;
+			}
+			
 			switch(*Data_normalizer)
 			{
 				case(0):
@@ -832,9 +1062,33 @@ void Fully_connected_network::Backpropagation_the_network_MLP
 						(Max_value_vector[*Number_of_input] - 
 						Min_value_vector[*Number_of_input]) +
 						Min_value_vector[*Number_of_input];
+
+					MSE_value[epoch] += std::pow((data_denormalization - prediction_denormalization), 2);
+					MAPE_value[epoch] += std::abs((data_denormalization - prediction_denormalization) /
+						(data_denormalization));
 					
-					MAPE_value[epoch] += (std::abs((data_denormalization - prediction_denormalization) /
-						(data_denormalization))) * 100.0f;
+					if(Diag)
+					{
+						std::cout << "MSE_value[" << epoch << "] += std::pow((data_denormalization" << 
+						"- prediction_denormalization), 2);" << " (" <<
+						data_denormalization << " - " << prediction_denormalization << ") ^2 " << std::endl;
+						std::cout << "MAPE_value[" << epoch << "] += std::abs((data_denormalization" << 
+						"- prediction_denormalization) / (data_denormalization));" << " (" <<
+						data_denormalization << " - " << prediction_denormalization << ") / " << 
+						 " (" << data_denormalization << ") " << std::endl;
+					}
+
+					if (epoch > 99990)
+					{
+						std::cout << "MSE_value[" << epoch << "] += std::pow((data_denormalization" << 
+						"- prediction_denormalization), 2);" << " (" <<
+						data_denormalization << " - " << prediction_denormalization << ") ^2 " << std::endl;
+						std::cout << "MAPE_value[" << epoch << "] += std::abs((data_denormalization" << 
+						"- prediction_denormalization) / (data_denormalization));" << " (" <<
+						data_denormalization << " - " << prediction_denormalization << ") / " << 
+						 " (" << data_denormalization << ") " << std::endl;
+					}
+						
 					break;
 				}
 				
@@ -852,16 +1106,46 @@ void Fully_connected_network::Backpropagation_the_network_MLP
 						(Max_value_vector[*Number_of_input] - 
 						Min_value_vector[*Number_of_input]) +
 						Min_value_vector[*Number_of_input];
-					
-					MAPE_value[epoch] += (std::abs((data_denormalization - prediction_denormalization) /
-						(data_denormalization))) * 100.0f;
+
+					MSE_value[epoch] += std::pow((data_denormalization - prediction_denormalization), 2);
+					MAPE_value[epoch] += std::abs((data_denormalization - prediction_denormalization) /
+						(data_denormalization));
+
+					if(Diag)
+					{
+						std::cout << "MSE_value[" << epoch << "] (" << MSE_value[epoch] << 
+						" ) += std::pow((data_denormalization" << 
+						"- prediction_denormalization), 2);" << " (" <<
+						data_denormalization << " - " << prediction_denormalization << ") ^2 " << std::endl;
+						std::cout << "MAPE_value[" << epoch << "] (" << MAPE_value[epoch] << 
+						") += std::abs((data_denormalization" << 
+						"- prediction_denormalization) / (data_denormalization));" << " (" <<
+						data_denormalization << " - " << prediction_denormalization << ") / " << 
+						 " (" << data_denormalization << ") " << std::endl;
+					}
+
 					break;
 				}
 			}
 		}
 	}
-	
+}
+
+void Fully_connected_network::Backpropagation_the_network_MLP
+(
+	std::vector<std::vector<float>>& Vector_of_neuron_values,
+	std::vector<std::vector<float>>& Vector_of_weights,
+	std::vector<std::vector<float>>& Vector_of_bias,
+	std::vector<std::vector<float>>& Vector_of_error_values
+)
+{
 	// hidden layers
+
+	if(Diag)
+	{
+		std::cout << std::endl;
+		std::cout << " BACKWARD PROPAGATION " << std::endl;
+	}
 
 	int weight_iter = 0;
 
@@ -872,9 +1156,18 @@ void Fully_connected_network::Backpropagation_the_network_MLP
 		{
 			for (int k = 0; k < Vector_of_error_values[i].capacity(); k++)
 			{
-				Vector_of_error_values[i - 1][j] +=
+				Vector_of_error_values[i - 1][j] +=			
 					Vector_of_error_values[i][k] *
 					Vector_of_weights[i][weight_iter];
+				if(Diag)
+				{
+					std::cout << "Vector_of_error_values[" << i - 1 << "][" << j << "] += ";
+					std::cout << "Vector_of_error_values[" << i << "][" << k << "] * ";
+					std::cout << "Vector_of_weights[" << i << "][" << weight_iter << "]" << std::endl;
+					std::cout << Vector_of_error_values[i - 1][j] << " += " <<
+					Vector_of_error_values[i][k] << " * " << 
+					Vector_of_weights[i][weight_iter] << std::endl;
+				}
 				weight_iter += 1;
 			}
 		}
@@ -892,25 +1185,56 @@ void Fully_connected_network::Backpropagation_the_network_MLP
 		{
 			for (int j = 0; j < Vector_of_neuron_values[i + 1].capacity(); j++)
 			{
+				if(Diag)
+				{
+					std::cout << "Before Vector_of_bias[" << i << "][" << j << "]" <<
+					Vector_of_bias[i][j] << std::endl; 
+				}
 				switch(Activation_functions[i])
 				{
 					case(0):    // linear
-					Vector_of_bias[i][j] = Vector_of_bias[i][j] +
-        				*Learning_rate_factor * Vector_of_error_values[i][j] * 1.0f;
+					Vector_of_bias[i][j] -= *Learning_rate_factor *
+						Vector_of_error_values[i][j] * 1.0f;
+					
+					if(Diag)
+					{
+						std::cout << "Activation_functions[" << i << "]" << std::endl;
+						std::cout << "Vector_of_bias[" << i << "][" << j << "] += " <<
+						"*Learning_rate_factor" << "Vector_of_error_values[" << i << "][" << 
+						j << "]" << std::endl;
+						std::cout << Vector_of_bias[i][j] << " += " << *Learning_rate_factor <<
+						" * " << Vector_of_error_values[i][j] << "* 1.0f" <<std::endl;
+					}
 					
 					break;
 
 					case(1):    // unipolar sigmoidal
-                    Vector_of_bias[i][j] = Vector_of_bias[i][j] +
-        				*Learning_rate_factor * Vector_of_error_values[i][j] *
+                    Vector_of_bias[i][j] -= *Learning_rate_factor * 
+						Vector_of_error_values[i][j] *
         				(*Beta * Vector_of_neuron_values[i + 1][j] *
-        					(1.0f - Vector_of_neuron_values[i + 1][j])) * 1.0f;
+        				(1.0f - Vector_of_neuron_values[i + 1][j])) * 1.0f;
 					
+					if(Diag)
+					{
+						std::cout << "Activation_functions[" << i << "]" << std::endl;
+						std::cout << "Vector_of_bias[" << i << "][" << j << "] += " <<
+						"*Learning_rate_factor * Vector_of_error_values[" << i + 1 << "][" << 
+						j << "]" << std::endl;
+						std::cout << Vector_of_bias[i][j] << " += " << *Learning_rate_factor <<
+						" * " << Vector_of_error_values[i][j] << "* (*Beta * Vector_of_neuron_values[" << 
+						i + 1 << "][" << j << "] * (1.0f - Vector_of_neuron_values[" << 
+						i + 1 << "][" << j << "])) * 1.0f)" << std::endl;
+						std::cout << Vector_of_bias[i][j] << " += " <<
+						*Learning_rate_factor << " * " << Vector_of_error_values[i][j] <<
+						" * ( " << *Beta << " * " << Vector_of_neuron_values[i + 1][j] <<
+						" * ( 1.0f - " << Vector_of_neuron_values[i + 1][j] << ")) * 1.0f" << std::endl;
+					}
+
 					break;
 
 					case(2):    // bipolar sigmoidla
-					Vector_of_bias[i][j] = Vector_of_bias[i][j] +
-        				*Learning_rate_factor * Vector_of_error_values[i][j] *
+					Vector_of_bias[i][j] -= *Learning_rate_factor * 
+						Vector_of_error_values[i][j] *
         				((*Beta / 2.0f) * (1.0f - pow((Vector_of_neuron_values[i + 1][j]), 2))) * 1.0f;
 					
 					break;
@@ -929,31 +1253,60 @@ void Fully_connected_network::Backpropagation_the_network_MLP
 		    {
 		        for (int k = 0; k < Vector_of_neuron_values[i].capacity(); k++)
 		        {
+					if(Diag)
+					{
+						std::cout << "Before Vector_of_weights[" << i - 1 << "][" << k + weights_iterator << "]" <<
+						Vector_of_weights[i - 1][k + weights_iterator] << std::endl; 
+					}
+
 		            switch(Activation_functions[i - 1])
     				{
     					case(0):    // linear
-            			Vector_of_weights[i - 1][k + weights_iterator] =
-    				        Vector_of_weights[i - 1][k + weights_iterator] +
+            			Vector_of_weights[i - 1][k + weights_iterator] -=
     				        *Learning_rate_factor *
     					    Vector_of_error_values[i - 1][k] *
     					    Vector_of_neuron_values[i - 1][j];
+
+						if(Diag)
+						{
+							std::cout << "Activation_functions[" << i - 1 << "]" << std::endl;
+							std::cout << "Vector_of_weights[" << i - 1 << "][" << k + weights_iterator << "] += " <<
+							"*Learning_rate_factor * Vector_of_error_values[" << i - 1 << "][" << 
+							k << "] *  Vector_of_neuron_values[" << i - 1 << "][" << j << "]" << std::endl;
+							std::cout << Vector_of_weights[i - 1][k + weights_iterator] <<
+							" += " << *Learning_rate_factor << " * " << Vector_of_error_values[i - 1][k] << 
+							" * " << Vector_of_neuron_values[i - 1][j] << std::endl;
+						}
     					
     					break;
     
     					case(1):    // unipolar sigmoidal
-            			Vector_of_weights[i - 1][k + weights_iterator] =
-    				        Vector_of_weights[i - 1][k + weights_iterator] +
-    				        (*Learning_rate_factor *
+            			Vector_of_weights[i - 1][k + weights_iterator] -=
+    				        *Learning_rate_factor *
     					    Vector_of_error_values[i - 1][k] *
     					    (*Beta * Vector_of_neuron_values[i][k] *
     						(1 - Vector_of_neuron_values[i][k])) *
-    					    Vector_of_neuron_values[i - 1][j]);
+    					    Vector_of_neuron_values[i - 1][j];
     					
+						if(Diag)
+						{
+							std::cout << "Activation_functions[" << i - 1 << "]" << std::endl;
+							std::cout << "Vector_of_weights[" << i - 1 << "][" << k + weights_iterator << "] += " <<
+							"*Learning_rate_factor * Vector_of_error_values[" << i - 1 << "][" << 
+							k << "] * (*Beta * Vector_of_neuron_values[" << i << "][" << k << "]" << 
+							" * (1 - Vector_of_neuron_values[" << i << "][" << k << "])) * " <<
+							"Vector_of_neuron_values[" << i - 1 << "][" << j << "])";
+							std::cout << Vector_of_weights[i - 1][k + weights_iterator] <<
+							" += " << *Learning_rate_factor << " * " << Vector_of_error_values[i - 1][k] << 
+							" * ( " << *Beta << " * " << Vector_of_neuron_values[i][k] <<
+						    " * ( 1 - " << Vector_of_neuron_values[i][k] << " )) * " <<
+							Vector_of_neuron_values[i - 1][j] << std::endl;
+						}
+
     					break;
     
     					case(2):    // bipolar sigmoidla
-            			Vector_of_weights[i - 1][k + weights_iterator] =
-    				        Vector_of_weights[i - 1][k + weights_iterator] +
+            			Vector_of_weights[i - 1][k + weights_iterator] -=
     				        (*Learning_rate_factor *
     					    Vector_of_error_values[i - 1][k] *
     					    ((*Beta / 2.0f) * (1.0f - pow((Vector_of_neuron_values[i][k]), 2))) *
@@ -974,11 +1327,6 @@ void Fully_connected_network::Backpropagation_the_network_MLP
 		
 		//break;
 	}
-
-	//#TIME#
-	auto Stop = std::chrono::high_resolution_clock::now();
-	Display_results_counting_time(Start, Stop, "Backpropagation_the_network_MLP", 2);
-	//#TIME#
 }
 
 float Fully_connected_network::Linear_activation_function
@@ -1018,7 +1366,7 @@ void Fully_connected_network::Write_data_MLP
 
 	auto localTime = std::chrono::system_clock::to_time_t(now);
 
-	// Creating .txt file with output data
+	// Creating .txt file with output data ############################################
 
 	const char* extension = ".txt";
 
@@ -1052,7 +1400,12 @@ void Fully_connected_network::Write_data_MLP
 		file_txt << file_date << std::endl;
 		file_txt << std::endl;
 		file_txt << "MAPE_training(" << *Number_of_epochs << "): " << MAPE_value_training_ref[*Number_of_epochs - 1] << std::endl;
-		file_txt << "MAPE_validation(" << *Number_of_epochs << "): " << MAPE_value_validation_ref[*Number_of_epochs - 1] << std::endl;
+		file_txt << "MSE_training(" << *Number_of_epochs << "): " << MSE_value_training_ref[*Number_of_epochs - 1] << std::endl;
+		if(*Validation != 0)
+		{
+			file_txt << "MAPE_validation(" << *Number_of_epochs << "): " << MAPE_value_validation_ref[*Number_of_epochs - 1] << std::endl;
+			file_txt << "MSE_validation(" << *Number_of_epochs << "): " << MSE_value_validation_ref[*Number_of_epochs - 1] << std::endl;
+		}
 		file_txt << std::endl;
         
         for(int i = 0; i < (*Number_of_input + *Number_of_output); i++)
@@ -1065,26 +1418,41 @@ void Fully_connected_network::Write_data_MLP
 
 		file_txt << std::endl;
 
-		for(int i = 0; i < (*Number_of_input + *Number_of_output); i++)
+		if(*Validation != 0)
 		{
-			file_txt << "*Max_validation_value[" << i << "]: " << Max_validation_value_vector[i] << std::endl;
-			file_txt << "*Min_validation_value[" << i << "]: " << Min_validation_value_vector[i] << std::endl;
+			for(int i = 0; i < (*Number_of_input + *Number_of_output); i++)
+			{
+				file_txt << "*Max_validation_value[" << i << "]: " << Max_validation_value_vector[i] << std::endl;
+				file_txt << "*Min_validation_value[" << i << "]: " << Min_validation_value_vector[i] << std::endl;
 
-			file_txt << std::endl;
+				file_txt << std::endl;
+			}
 		}
 
 		file_txt << std::endl;
-		file_txt << "Number of epochs || MAPE_value_training || MAPE_value_validation" << std::endl;
+		file_txt << "Number of epochs || MAPE_value_training || MSE_value_training";
+		if(*Validation != 0)
+		{
+			file_txt << "|| MAPE_value_validation || MSE_value_validation";
+		}
 		file_txt << std::endl;
-		
+		file_txt << std::endl;
+
 		// data
 		for (int i = 0; i < *Number_of_epochs; ++i)
 		{
 			file_txt << "[" << i + 1 << "]";
 			file_txt << "\t" << "\t";
-			file_txt << std::fixed << std::setprecision(6) << MAPE_value_training_ref[i];
+			file_txt << std::fixed << std::setprecision(*Fprec) << MAPE_value_training_ref[i];
 			file_txt << "\t" << "\t";
-			file_txt << std::fixed << std::setprecision(6) << MAPE_value_validation_ref[i];
+			file_txt << std::fixed << std::setprecision(*Fprec) << MSE_value_training_ref[i];
+			file_txt << "\t" << "\t";
+			if(*Validation != 0)
+			{
+				file_txt << std::fixed << std::setprecision(*Fprec) << MAPE_value_validation_ref[i];
+				file_txt << "\t" << "\t";
+				file_txt << std::fixed << std::setprecision(*Fprec) << MSE_value_validation_ref[i];
+			}
 			file_txt << std::endl;
 		}
 
@@ -1124,42 +1492,6 @@ void Fully_connected_network::Write_data_MLP
 		    }
 		}
 		
-		file_txt << "\n" << "\n";
-
-		file_txt << "Vector_of_weights_validation";
-		file_txt << "\n" << "\n";
-		file_txt << "Pos. || value";
-		file_txt << "\n" << "\n";
-
-		for (int i = 0; i < Vector_of_weights_validation_ref.capacity(); ++i)
-		{
-		    for (int j = 0; j < Vector_of_weights_validation_ref[i].capacity(); ++j)
-		    {
-    		    file_txt << "[" << i << "][" << j << "]";
-    			file_txt << "\t" << "\t";
-    			file_txt << Vector_of_weights_validation_ref[i][j];
-    			file_txt << "\n";    
-		    }
-		}
-
-		file_txt << "\n" << "\n";
-
-		file_txt << "Vector_of_bias_validation";
-		file_txt << "\n" << "\n";
-		file_txt << "Pos. || value";
-		file_txt << "\n" << "\n";
-
-		for (int i = 0; i < Vector_of_bias_validation_ref.capacity(); ++i)
-		{
-		    for (int j = 0; j < Vector_of_bias_validation_ref[i].capacity(); ++j)
-		    {
-		        file_txt << "[" << i << "][" << j << "]";
-    			file_txt << "\t" << "\t";
-    			file_txt << Vector_of_bias_validation_ref[i][j];
-    			file_txt << "\n";
-		    }
-		}
-
 		file_txt.close();
 	}
 	else
@@ -1168,7 +1500,7 @@ void Fully_connected_network::Write_data_MLP
 		exit(3);
 	}
     
-	// Creating .c file for drawing plot (root cern)
+	// Creating .c file for drawing plot (root cern) ##############################################
 
 	extension = ".c";
 
@@ -1211,9 +1543,7 @@ void Fully_connected_network::Write_data_MLP
 		file_c << "\t" << "};" << std::endl;
 		file_c << std::endl;
 		
-
-		
-		file_c << "\t" << "float y_training[" << *Number_of_epochs << "] = {" << std::endl;
+		file_c << "\t" << "float y_training_MAPE[" << *Number_of_epochs << "] = {" << std::endl;
 
 		for(int i = 0; i < *Number_of_epochs; i++)
 		{
@@ -1223,21 +1553,55 @@ void Fully_connected_network::Write_data_MLP
 		file_c << "\t" << "};" << std::endl;
 		file_c << std::endl;
 
-		file_c << "\t" << "float y_validation[" << *Number_of_epochs << "] = {" << std::endl;
+		file_c << "\t" << "float y_training_MSE[" << *Number_of_epochs << "] = {" << std::endl;
 
 		for(int i = 0; i < *Number_of_epochs; i++)
 		{
-			file_c << "\t" <<  MAPE_value_validation_ref[i] << "," << std::endl;
+			file_c << "\t" <<  MSE_value_training_ref[i] << "," << std::endl;
 		}
-		
+
 		file_c << "\t" << "};" << std::endl;
 		file_c << std::endl;
+
+		if(*Validation != 0)
+		{
+			file_c << "\t" << "float y_validation_MAPE[" << *Number_of_epochs << "] = {" << std::endl;
+
+			for(int i = 0; i < *Number_of_epochs; i++)
+			{
+				file_c << "\t" <<  MAPE_value_validation_ref[i] << "," << std::endl;
+			}
+			
+			file_c << "\t" << "};" << std::endl;
+			file_c << std::endl;
+
+			file_c << "\t" << "float y_validation_MSE[" << *Number_of_epochs << "] = {" << std::endl;
+
+			for(int i = 0; i < *Number_of_epochs; i++)
+			{
+				file_c << "\t" <<  MSE_value_validation_ref[i] << "," << std::endl;
+			}
+
+			file_c << "\t" << "};" << std::endl;
+			file_c << std::endl;
+		}
 		
-		file_c << "\t" << "TMultiGraph *mg = new TMultiGraph();" << std::endl;
-		
-		// training graph
+		file_c << "\t" << "TCanvas *c1 = new TCanvas(\"c1\",\"multigraph\");" << std::endl;
+		file_c << "\t" << "c1->SetCanvasSize(3840, 2160);" << std::endl;
+		file_c << "\t" << "c1->Divide(1, 2, 0.01, 0.0);" << std::endl;
+
+		// top graph
+		file_c << "\t" << "c1->cd(1);" << std::endl;
+		file_c << "\t" << "gPad->SetGrid();" << std::endl;
+		file_c << "\t" << "gPad->SetLeftMargin(0.14);" << std::endl;
+		file_c << "\t" << "gPad->SetRightMargin(0.05);" << std::endl;
+		file_c << "\t" << "gPad->SetBottomMargin(0.02);" << std::endl;
+
+		// training graph MAPE
+		file_c << "\t" << "TMultiGraph *MAPE = new TMultiGraph();" << std::endl;
+
 		file_c << "\t" << "TGraph* gr1 = new TGraph(" << *Number_of_epochs;
-		file_c << ", x, y_training);" << std::endl;
+		file_c << ", x, y_training_MAPE);" << std::endl;
 		file_c << "\t" << "gr1->SetName(\"gr1\");" << std::endl;
 		file_c << "\t" << "gr1->SetMarkerColor(1);" << std::endl;
 		file_c << "\t" << "gr1->SetMarkerSize(0.05);" << std::endl;
@@ -1245,32 +1609,101 @@ void Fully_connected_network::Write_data_MLP
 		file_c << "\t" << "gr1->SetLineColor(kGreen);" << std::endl;
 		file_c << "\t" << "gr1->SetLineWidth(5);" << std::endl;
 
-		// validation graph
-		file_c << "\t" << "TGraph* gr2 = new TGraph(" << *Number_of_epochs;
-		file_c << ", x, y_validation);" << std::endl;
-		file_c << "\t" << "gr2->SetName(\"gr2\");" << std::endl;
-		file_c << "\t" << "gr2->SetMarkerColor(2);" << std::endl;
-		file_c << "\t" << "gr2->SetMarkerSize(0.05);" << std::endl;
-		file_c << "\t" << "gr2->SetMarkerStyle(8);" << std::endl;
-		file_c << "\t" << "gr2->SetLineColor(kOrange);" << std::endl;
-		file_c << "\t" << "gr2->SetLineWidth(5);" << std::endl;
+		file_c << "\t" << "MAPE->Add(gr1);" << std::endl;
+		if(*Validation != 0)
+		{
+			file_c << "\t" << "TGraph* gr2 = new TGraph(" << *Number_of_epochs;
+			file_c << ", x, y_validation_MAPE);" << std::endl;
+			file_c << "\t" << "gr2->SetName(\"gr2\");" << std::endl;
+			file_c << "\t" << "gr2->SetMarkerColor(1);" << std::endl;
+			file_c << "\t" << "gr2->SetMarkerSize(0.05);" << std::endl;
+			file_c << "\t" << "gr2->SetMarkerStyle(7);" << std::endl;
+			file_c << "\t" << "gr2->SetLineColor(kBlue);" << std::endl;
+			file_c << "\t" << "gr2->SetLineWidth(5);" << std::endl;
 
-		file_c << "\t" << "mg->Add(gr1);" << std::endl;
-		file_c << "\t" << "mg->Add(gr2);" << std::endl;
-		file_c << "\t" << "mg->GetXaxis()->SetTitle(\"Number of epochs\");" << std::endl;
-   		file_c << "\t" << "mg->GetYaxis()->SetTitle(\"MAPE\");" << std::endl;
-		file_c << "\t" << "mg->SetMinimum(0.);" << std::endl;
+			file_c << "\t" << "MAPE->Add(gr2);" << std::endl;
+		}
 
-		file_c << "\t" << "TCanvas *c1 = new TCanvas(\"c1\",\"multigraph\");" << std::endl;
-		file_c << "\t" << "c1->SetGrid();" << std::endl;
-		file_c << "\t" << "c1->SetCanvasSize(3840, 2160);" << std::endl;
+		file_c << "\t" << "MAPE->GetXaxis()->SetTitle(\"Number of epochs\");" << std::endl;
+   		file_c << "\t" << "MAPE->GetYaxis()->SetTitle(\"MAPE\");" << std::endl;
+		file_c << "\t" << "double max_mape = std::max(" << std::endl;
+		file_c << "\t" << "\t" << "*std::max_element(y_training_MAPE, y_training_MAPE + ";
+		file_c << *Number_of_epochs << ")," << std::endl;
+		file_c << "\t" << "\t" << "*std::max_element(y_validation_MAPE, y_validation_MAPE + ";
+		file_c << *Number_of_epochs << ")" << std::endl;;
+		file_c << "\t" << ");" << std::endl;
+		file_c << "\t" << "MAPE->SetMinimum(0.);" << std::endl;
+		file_c << "\t" << "MAPE->SetMaximum(max_mape * 1.1);" << std::endl;
 
-		file_c << "\t" << "mg->Draw(" << "\"" << "AC*" << "\"" << ");" << std::endl;
-		file_c << "\t" << "auto legend = new TLegend(0.9,0.9,0.9,0.9);" << std::endl;
-   		file_c << "\t" << "legend->SetHeader(\"Legend\",\"C\");" << std::endl;
-   		file_c << "\t" << "legend->AddEntry(\"gr1\",\"MAPE value training\",\"l\");" << std::endl;
-   		file_c << "\t" << "legend->AddEntry(\"gr2\",\"MAPE value validation\",\"l\");" << std::endl;
-   		file_c << "\t" << "legend->Draw();" << std::endl;
+		file_c << "\t" << "MAPE->Draw(" << "\"" << "AC*" << "\"" << ");" << std::endl;
+		file_c << "\t" << "MAPE->GetXaxis()->SetLabelSize(0);" << std::endl;
+		file_c << "\t" << "MAPE->GetXaxis()->SetTitleSize(0);" << std::endl;
+		file_c << "\t" << "gPad->Modified();" << std::endl;
+		file_c << "\t" << "auto legendMAPE = new TLegend(0.80, 0.78, 0.94, 0.90);" << std::endl;
+   		file_c << "\t" << "legendMAPE->SetHeader(\"Legend\",\"C\");" << std::endl;
+   		file_c << "\t" << "legendMAPE->AddEntry(\"gr1\",\"MAPE training\",\"l\");" << std::endl;
+		if(*Validation != 0)
+		{
+			file_c << "\t" << "legendMAPE->AddEntry(\"gr2\",\"MAPE validation\",\"l\");" << std::endl;
+		}
+		file_c << "\t" << "legendMAPE->Draw();" << std::endl;
+
+		// bottom graph
+		file_c << "\t" << "c1->cd(2);" << std::endl;
+		file_c << "\t" << "gPad->SetGrid();" << std::endl;
+		file_c << "\t" << "gPad->SetLeftMargin(0.14);" << std::endl;
+		file_c << "\t" << "gPad->SetRightMargin(0.05);" << std::endl;
+		file_c << "\t" << "gPad->SetBottomMargin(0.15);" << std::endl;
+
+		// training graph MSE
+		file_c << "\t" << "TMultiGraph *MSE = new TMultiGraph();" << std::endl;
+
+		file_c << "\t" << "TGraph* gr3 = new TGraph(" << *Number_of_epochs;
+		file_c << ", x, y_training_MSE);" << std::endl;
+		file_c << "\t" << "gr3->SetName(\"gr3\");" << std::endl;
+		file_c << "\t" << "gr3->SetMarkerColor(1);" << std::endl;
+		file_c << "\t" << "gr3->SetMarkerSize(0.05);" << std::endl;
+		file_c << "\t" << "gr3->SetMarkerStyle(7);" << std::endl;
+		file_c << "\t" << "gr3->SetLineColor(kGreen);" << std::endl;
+		file_c << "\t" << "gr3->SetLineWidth(5);" << std::endl;
+		file_c << "\t" << "MSE->Add(gr3);" << std::endl;
+
+		if(*Validation != 0)
+		{
+			// validation graph
+			file_c << "\t" << "TGraph* gr4 = new TGraph(" << *Number_of_epochs;
+			file_c << ", x, y_validation_MSE);" << std::endl;
+			file_c << "\t" << "gr4->SetName(\"gr4\");" << std::endl;
+			file_c << "\t" << "gr4->SetMarkerColor(2);" << std::endl;
+			file_c << "\t" << "gr4->SetMarkerSize(0.05);" << std::endl;
+			file_c << "\t" << "gr4->SetMarkerStyle(8);" << std::endl;
+			file_c << "\t" << "gr4->SetLineColor(kBlue);" << std::endl;
+			file_c << "\t" << "gr4->SetLineWidth(5);" << std::endl;
+			file_c << "\t" << "MSE->Add(gr4);" << std::endl;
+		}
+
+		file_c << "\t" << "MSE->GetXaxis()->SetTitle(\"Number of epochs\");" << std::endl;
+   		file_c << "\t" << "MSE->GetYaxis()->SetTitle(\"MSE\");" << std::endl;
+		file_c << "\t" << "double max_mse = std::max(" << std::endl;
+		file_c << "\t" << "\t" << "*std::max_element(y_training_MSE, y_training_MSE + ";
+		file_c << *Number_of_epochs << ")," << std::endl;
+		file_c << "\t" << "\t" << "*std::max_element(y_validation_MSE , y_validation_MSE + ";
+		file_c << *Number_of_epochs << ")" << std::endl;
+		file_c << "\t" << ");" << std::endl;
+		file_c << "\t" << "MSE->SetMinimum(0.);" << std::endl;
+		file_c << "\t" << "MSE->SetMaximum(max_mse * 1.1);" << std::endl;
+
+		file_c << "\t" << "MSE->Draw(" << "\"" << "AC*" << "\"" << ");" << std::endl;
+		file_c << "\t" << "MSE->GetXaxis()->SetNoExponent(kTRUE);" << std::endl;
+		file_c << "\t" << "auto legendMSE = new TLegend(0.80, 0.78, 0.94, 0.90);" << std::endl;
+   		file_c << "\t" << "legendMSE->SetHeader(\"Legend\",\"C\");" << std::endl;
+   		file_c << "\t" << "legendMSE->AddEntry(\"gr3\",\"MSE training\",\"l\");" << std::endl;
+		if(*Validation != 0)
+		{
+			file_c << "\t" << "legendMSE->AddEntry(\"gr4\",\"MSE validation\",\"l\");" << std::endl;
+		}
+   		file_c << "\t" << "legendMSE->Draw();" << std::endl;
+
 		file_c << "\t" << "c1->Print(" << "\"" << "../Output_data_graph/";
 		file_c << file_date << ".bmp" << "\"" << ");" << std::endl;
 
@@ -1286,7 +1719,7 @@ void Fully_connected_network::Write_data_MLP
 
 	system(("root -q ../Output_data_graph/" + file_date).c_str());
     
-	// Creating .cpp file for a trained network
+	// Creating .cpp file for a trained network #############################################
 
 	extension = ".cpp";
 
